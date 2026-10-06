@@ -2,13 +2,55 @@
 6-panel figure as reference/place_field_basics.py's plot_place_field
 (trajectory+spikes, occupancy, spike counts, rate map, upsampled rate map,
 SSI null distribution), embedded in the app instead of saved to a file."""
+import colorcet as cc
 import numpy as np
 from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg
 from matplotlib.figure import Figure
 from matplotlib.gridspec import GridSpec
+from matplotlib.ticker import MultipleLocator
+from mpl_toolkits.axes_grid1 import make_axes_locatable
 from PySide6.QtWidgets import QVBoxLayout, QWidget
 
 from . import config
+
+# Fixed colorbar width/padding, used for every panel (real colorbar or not) -
+# see _colorbar/_reserve_colorbar_space.
+_COLORBAR_SIZE = '4%'
+_COLORBAR_PAD = 0.08
+
+
+def _colorbar(fig, ax, im, label):
+    """Attaches a colorbar of a fixed width via make_axes_locatable, rather
+    than fig.colorbar's own auto-sizing, so every subplot in a column
+    reserves identical horizontal space - whether or not it actually has a
+    colorbar. Otherwise an aspect-equal panel without one (e.g. the
+    trajectory scatter or the SSI histogram) ends up wider than its
+    column-mates and visually misaligned with them. Pair with
+    _reserve_colorbar_space on panels with no image."""
+    cax = make_axes_locatable(ax).append_axes('right', size=_COLORBAR_SIZE, pad=_COLORBAR_PAD)
+    fig.colorbar(im, cax=cax, label=label)
+
+
+def _reserve_colorbar_space(ax):
+    """Reserves the same width a real colorbar would take (see _colorbar)
+    for a panel that has none, so it still aligns with its column-mates."""
+    cax = make_axes_locatable(ax).append_axes('right', size=_COLORBAR_SIZE, pad=_COLORBAR_PAD)
+    cax.axis('off')
+
+
+def _style_spatial_axes(ax, col, fontsize):
+    """Column-based tick/label tidy-up for the 5 Head-X/Head-Y spatial
+    panels (everything except the SSI histogram, which has its own distinct
+    units): numeric tick labels (both axes) only appear in column 0 - every
+    column keeps its tick marks, just not the numbers - the y-axis label
+    only appears in column 0, and the x-axis label only in column 1 (all
+    panels share the same fixed arena bounds, so repeating the numbers/
+    labels on every column is redundant)."""
+    ax.xaxis.set_major_locator(MultipleLocator(config.TICK_SPACING_PX))
+    ax.yaxis.set_major_locator(MultipleLocator(config.TICK_SPACING_PX))
+    ax.tick_params(labelsize=fontsize - 1, labelleft=(col == 0), labelbottom=(col == 0))
+    ax.set_ylabel('Head Y' if col == 0 else '', fontsize=fontsize)
+    ax.set_xlabel('Head X' if col == 1 else '', fontsize=fontsize)
 
 
 class PlaceFieldPlot(QWidget):
@@ -52,51 +94,43 @@ class PlaceFieldPlot(QWidget):
         fig = self.figure
 
         ax0 = fig.add_subplot(gs[0, 0])
-        ax0.plot(session.x, session.y, 'o', ms=1, alpha=0.1, color='C0')
-        ax0.scatter(cluster.spike_x, cluster.spike_y, s=2, color='red', alpha=1, zorder=2)
+        ax0.plot(session.x, session.y, 'o', ms=1, alpha=config.TRAJECTORY_MARKER_ALPHA, color=config.TRAJECTORY_COLOR)
+        ax0.scatter(cluster.spike_x, cluster.spike_y, s=2, color=config.SPIKE_COLOR,
+                    alpha=config.SPIKE_MARKER_ALPHA, zorder=2)
         ax0.set_xlim(extent[0], extent[1])
         ax0.set_ylim(extent[2], extent[3])
         ax0.set_aspect('equal', adjustable='box')
-        ax0.set_xlabel('Head X', fontsize=fontsize)
-        ax0.set_ylabel('Head Y', fontsize=fontsize)
         ax0.set_title('Trajectory & Spike Positions', fontsize=fontsize, pad=8)
-        ax0.tick_params(labelsize=fontsize - 1)
+        _style_spatial_axes(ax0, col=0, fontsize=fontsize)
+        _reserve_colorbar_space(ax0)
 
         ax1 = fig.add_subplot(gs[0, 1])
         im1 = ax1.imshow(session.occupancy_time.T, origin='lower', aspect='equal',
                           cmap='viridis', extent=extent)
-        ax1.set_xlabel('Head X', fontsize=fontsize)
-        ax1.set_ylabel('Head Y', fontsize=fontsize)
         ax1.set_title('Occupancy Histogram', fontsize=fontsize, pad=8)
-        ax1.tick_params(labelsize=fontsize - 1)
-        fig.colorbar(im1, ax=ax1, label='Seconds')
+        _style_spatial_axes(ax1, col=1, fontsize=fontsize)
+        _colorbar(fig, ax1, im1, 'Seconds')
 
         ax2 = fig.add_subplot(gs[0, 2])
         im2 = ax2.imshow(cluster.spike_hist.T, origin='lower', aspect='equal',
                           cmap='hot', extent=extent)
-        ax2.set_xlabel('Head X', fontsize=fontsize)
-        ax2.set_ylabel('Head Y', fontsize=fontsize)
         ax2.set_title('Spike Count Histogram', fontsize=fontsize, pad=8)
-        ax2.tick_params(labelsize=fontsize - 1)
-        fig.colorbar(im2, ax=ax2, label='Spike Counts')
+        _style_spatial_axes(ax2, col=2, fontsize=fontsize)
+        _colorbar(fig, ax2, im2, 'Spike Counts')
 
         ax3 = fig.add_subplot(gs[1, 0])
         im3 = ax3.imshow(cluster.rate_map.T, origin='lower', aspect='equal',
-                          cmap='jet', extent=extent)
-        ax3.set_xlabel('Head X', fontsize=fontsize)
-        ax3.set_ylabel('Head Y', fontsize=fontsize)
+                          cmap=cc.cm[config.RATE_MAP_CMAP], extent=extent)
         ax3.set_title('Spike Rate Map', fontsize=fontsize, pad=8)
-        ax3.tick_params(labelsize=fontsize - 1)
-        fig.colorbar(im3, ax=ax3, label='Spikes/Sec')
+        _style_spatial_axes(ax3, col=0, fontsize=fontsize)
+        _colorbar(fig, ax3, im3, 'Spikes/Sec')
 
         ax4 = fig.add_subplot(gs[1, 1])
         im4 = ax4.imshow(cluster.rate_map_upsampled, origin='lower', aspect='equal',
-                          cmap='jet', extent=extent, interpolation='bilinear')
-        ax4.set_xlabel('Head X', fontsize=fontsize)
-        ax4.set_ylabel('Head Y', fontsize=fontsize)
+                          cmap=cc.cm[config.RATE_MAP_CMAP], extent=extent, interpolation='bilinear')
         ax4.set_title(f'Spike Rate Map (Upsampled {config.UPSAMPLE_FACTOR}x)', fontsize=fontsize, pad=8)
-        ax4.tick_params(labelsize=fontsize - 1)
-        fig.colorbar(im4, ax=ax4, label='Spikes/Sec')
+        _style_spatial_axes(ax4, col=1, fontsize=fontsize)
+        _colorbar(fig, ax4, im4, 'Spikes/Sec')
 
         null_si = cluster.null_si
         null_mean, null_std = np.mean(null_si), np.std(null_si)
@@ -112,6 +146,7 @@ class PlaceFieldPlot(QWidget):
                        fontsize=fontsize, pad=8)
         ax5.tick_params(labelsize=fontsize - 1)
         ax5.legend(fontsize=fontsize - 2)
+        _reserve_colorbar_space(ax5)
 
         if title:
             fig.suptitle(title, fontsize=13, fontweight='bold')

@@ -44,8 +44,16 @@ INCLUDE_LABELS = ('good', 'mua')
 # (SLEAP noise near the arena walls), but bins should tile the actual
 # arena rather than stretch to whatever the noisy tracked extent happens
 # to be for a given session.
+#
+# The nominal arena is 888x1968, but the tracked nose rarely reaches the
+# top/bottom wall - checked across 152 sessions, the Y margin is at least
+# ~28px in 151 of them (median ~41px at the bottom, ~61px at the top; one
+# outlier session comes within 6px). Y is cropped by a fixed amount on each
+# side (25px bottom, 35px top) so the arena box is tight to where the animal
+# actually goes, without making the box itself session-dependent - X already
+# fills its own bounds to within ~5-24px, so it's left uncropped.
 ARENA_X_RANGE_PX = (0, 888)
-ARENA_Y_RANGE_PX = (0, 1968)
+ARENA_Y_RANGE_PX = (25, 1933)
 
 # Spatial bin size in pixels for occupancy/rate maps.
 BIN_SIZE_PX = 129 # 129/2.54cm 50.7/cm
@@ -62,3 +70,18 @@ N_PERMUTATIONS = 500
 
 # Zoom factor for the display-only upsampled/smoothed rate map.
 UPSAMPLE_FACTOR = 8
+
+# colorcet colormap used for rate-map panels (see colorcet.cm for the full
+# list of names, e.g. 'fire', 'bmy', 'kbc').
+RATE_MAP_CMAP = 'bmw'
+
+# Trajectory & Spike Positions panel marker styling.
+TRAJECTORY_COLOR = 'C0'
+TRAJECTORY_MARKER_ALPHA = 0.1
+SPIKE_COLOR = 'red'
+SPIKE_MARKER_ALPHA = TRAJECTORY_MARKER_ALPHA  # matches the trajectory markers
+
+# Spacing (pixels) between tick marks on every spatial Head-X/Head-Y panel -
+# kept equal on both axes so distances read the same regardless of which
+# axis you're looking at.
+TICK_SPACING_PX = 250
