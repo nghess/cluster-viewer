@@ -39,6 +39,8 @@ def discover_sessions(data_root: Path):
     hc_dir/ob_dir are None when that region has no kilosort output here."""
     sessions = []
     events_root = data_root / config.EVENTS_SUBDIR
+    if not events_root.is_dir():
+        return sessions
     for animal_dir in sorted(events_root.iterdir()):
         if not animal_dir.is_dir():
             continue

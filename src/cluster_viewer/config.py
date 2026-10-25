@@ -1,7 +1,12 @@
 from pathlib import Path
 
-# Root directory containing all session data.
-DEFAULT_DATA_ROOT = Path('D:/data/cbm-odor')
+# Root directory containing all session data: <DEFAULT_BASE_DIR>/<experiment>/.
+# Both are editable in the GUI's data-source row; these are just the defaults.
+DEFAULT_BASE_DIR = Path('E:/')
+
+# Experiments selectable in the GUI - each a subdirectory of the base dir.
+EXPERIMENTS = ['cbm-odor', 'cbm-vision', 'cbm-multisensory', 'cbm-null']
+DEFAULT_EXPERIMENT = 'cbm-odor'
 
 # Subdirectories of the data root, mirrored by <animal>/<session>/.
 BONSAI_SUBDIR = 'bonsai'  # unused directly (no video needed here) - kept for parity

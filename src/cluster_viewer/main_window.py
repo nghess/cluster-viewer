@@ -2,7 +2,8 @@ from pathlib import Path
 
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
-    QAbstractItemView, QComboBox, QHBoxLayout, QLabel, QMainWindow, QPushButton,
+    QAbstractItemView, QComboBox, QFileDialog, QHBoxLayout, QLabel, QLineEdit,
+    QMainWindow, QPushButton,
     QSplitter, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget,
 )
 
@@ -28,26 +29,53 @@ class NumericTableWidgetItem(QTableWidgetItem):
 
 
 class MainWindow(QMainWindow):
-    def __init__(self, data_root: Path = config.DEFAULT_DATA_ROOT):
+    def __init__(self, base_dir: Path = config.DEFAULT_BASE_DIR,
+                 experiment: str = config.DEFAULT_EXPERIMENT):
         super().__init__()
         self.setWindowTitle("Cluster Viewer")
         self.resize(1500, 900)
 
-        self.data_root = data_root
-        self.sessions = discover_sessions(data_root)  # (animal, session, events_path, hc_dir, ob_dir)
+        self.data_root: Path | None = None  # <base_dir>/<experiment>, set by _on_data_source_changed
+        self.sessions = []  # (animal, session, events_path, hc_dir, ob_dir)
         self.session: ClusterSessionData | None = None
         self.worker: PlaceFieldWorker | None = None
         self._cluster_by_key = {}
         self._region_warning = ""
 
-        self._build_ui()
-        self._populate_animals()
+        self._build_ui(base_dir, experiment)
+        self._on_data_source_changed()
 
     # ----- UI construction -----------------------------------------------
-    def _build_ui(self):
+    def _build_ui(self, base_dir: Path, experiment: str):
         central = QWidget()
         self.setCentralWidget(central)
         root = QVBoxLayout(central)
+
+        # data-source row: base dir + experiment -> data root
+        source_row = QHBoxLayout()
+        self.base_dir_edit = QLineEdit(str(base_dir))
+        self.base_dir_edit.setToolTip("Directory containing one subdirectory per experiment")
+        self.base_dir_edit.setMaximumWidth(260)
+        self.browse_button = QPushButton("Browse...")
+        self.experiment_combo = QComboBox()
+        self.experiment_combo.addItems(config.EXPERIMENTS)
+        if experiment not in config.EXPERIMENTS:
+            self.experiment_combo.addItem(experiment)
+        self.experiment_combo.setCurrentText(experiment)
+        self.source_status_label = QLabel("")
+        source_row.addWidget(QLabel("Data root:"))
+        source_row.addWidget(self.base_dir_edit)
+        source_row.addWidget(self.browse_button)
+        source_row.addWidget(QLabel("Experiment:"))
+        source_row.addWidget(self.experiment_combo)
+        source_row.addSpacing(12)
+        source_row.addWidget(self.source_status_label)
+        source_row.addStretch(1)
+        root.addLayout(source_row)
+
+        self.base_dir_edit.editingFinished.connect(self._on_data_source_changed)
+        self.browse_button.clicked.connect(self._browse_base_dir)
+        self.experiment_combo.currentTextChanged.connect(self._on_data_source_changed)
 
         picker_row = QHBoxLayout()
         self.animal_combo = QComboBox()
@@ -86,8 +114,35 @@ class MainWindow(QMainWindow):
         splitter.setStretchFactor(0, 1)
         splitter.setStretchFactor(1, 0)
 
-    # ----- session/animal population --------------------------------------
+    # ----- data source / session / animal population ------------------------
+    def _browse_base_dir(self):
+        path = QFileDialog.getExistingDirectory(self, "Select data root", self.base_dir_edit.text())
+        if path:
+            self.base_dir_edit.setText(path)
+            self._on_data_source_changed()
+
+    def _on_data_source_changed(self):
+        data_root = Path(self.base_dir_edit.text().strip()) / self.experiment_combo.currentText()
+        if data_root == self.data_root:
+            return  # e.g. editingFinished fired on focus loss with no edit
+        self.data_root = data_root
+        self.sessions = discover_sessions(data_root)
+        self._populate_animals()
+
+        if not data_root.is_dir():
+            self.source_status_label.setStyleSheet("color: orange;")
+            self.source_status_label.setText(f"{data_root} not found.")
+        elif not self.sessions:
+            self.source_status_label.setStyleSheet("color: orange;")
+            self.source_status_label.setText(f"No sessions found in {data_root}.")
+        else:
+            animals = {a for a, _, _, _, _ in self.sessions}
+            self.source_status_label.setStyleSheet("")
+            self.source_status_label.setText(
+                f"{len(self.sessions)} sessions across {len(animals)} animals.")
+
     def _populate_animals(self):
+        self.animal_combo.clear()
         animals = sorted({a for a, _, _, _, _ in self.sessions})
         self.animal_combo.addItems(animals)
 
