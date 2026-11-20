@@ -78,7 +78,7 @@ UPSAMPLE_FACTOR = 8
 
 # colorcet colormap used for rate-map panels (see colorcet.cm for the full
 # list of names, e.g. 'fire', 'bmy', 'kbc').
-RATE_MAP_CMAP = 'bmw'
+RATE_MAP_CMAP = 'fire'
 
 # Trajectory & Spike Positions panel marker styling.
 TRAJECTORY_COLOR = 'C0'
