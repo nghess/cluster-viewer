@@ -20,15 +20,17 @@ class ClusterInfo:
     n_spikes: int           # whole-session spike count
     spike_times_ms: np.ndarray  # ephys-clock ms, whole session (not yet window-restricted)
 
-    # filled in by place_field_worker.py:
-    si: float = float('nan')
-    ssi: float = float('nan')
-    p_value: float = float('nan')            # empirical p from the shuffle null (used for sorting)
-    p_value_gaussian: float = float('nan')    # Gaussian-fit p (matches reference plot_place_field's panel)
+    # from cbm-ssi's ssi.csv (NaN if absent):
+    si: float = float('nan')           # bits/spike, search epoch
+    ssi: float = float('nan')          # z-score of si against the circular shuffles
+    p_value: float = float('nan')      # empirical p from the shuffles
+    null_mean: float = float('nan')    # of the shuffles' SI
+    null_sd: float = float('nan')
+
+    # filled in by place_field_worker.py (whole session, for the plots):
     rate_map: np.ndarray | None = None
     rate_map_upsampled: np.ndarray | None = None
     spike_hist: np.ndarray | None = None      # raw spike-count histogram (reference's panel [0,2])
-    null_si: np.ndarray | None = None         # shuffle-null SI distribution (reference's panel [1,2])
     spike_x: np.ndarray | None = None
     spike_y: np.ndarray | None = None
 
@@ -121,6 +123,21 @@ def load_region_clusters(region_dir: Path, region_key: str) -> list[ClusterInfo]
     return clusters
 
 
+def _load_ssi(events_path: Path, animal: str, session: str, region: str) -> dict | None:
+    """{cluster_id: scores} of one region from cbm-ssi's ssi.csv, or None if
+    it isn't there (e.g. the session hasn't been scored yet)."""
+    data_root = events_path.parent.parents[2]
+    path = data_root / f'{region}{config.STATS_SUFFIX}' / animal / session / config.SSI_FILE
+    if not path.exists():
+        return None
+    columns = {'si': 'si', 'ssi': 'ssi', 'p_empirical': 'p_value',
+               'si_null_mean': 'null_mean', 'si_null_sd': 'null_sd'}
+    df = pd.read_csv(path)
+    table = df[[c + config.SSI_SUFFIX for c in columns]].set_axis(list(columns.values()), axis=1)
+    table['n_spikes'] = df['n_spikes']
+    return dict(zip(df['unit_id'].astype(int), table.to_dict('records')))
+
+
 def _has_phy_curation_file(region_dir: Path) -> bool:
     """cluster_info.tsv is only written once a session has been manually
     opened in phy - its absence means the region's cluster labels are
@@ -152,17 +169,42 @@ class ClusterSessionData:
             config.ARENA_X_RANGE_PX, config.ARENA_Y_RANGE_PX, config.BIN_SIZE_PX)
         self.occupancy_time, _ = place_field.compute_occupancy(
             self.frame_ms, self.x, self.y, self.x_edges, self.y_edges)
-        self.p_i = (self.occupancy_time / np.sum(self.occupancy_time)).flatten()
 
         # Region keys present but missing phy's manually-curated cluster_info.tsv
         # (labels for these come from Kilosort's automatic KSLabel only) -
         # surfaced as a flag in the UI.
         self.uncurated_regions: list[str] = []
 
+        # Regions without an ssi.csv, or with one from another spike sorting
+        # (a cluster missing from it, or with another spike count).
+        self.unscored_regions: list[str] = []
+        self.stale_regions: list[str] = []
+
         self.clusters: list[ClusterInfo] = []
         for key, region_dir in (('hc', hc_dir), ('ob', ob_dir)):
             if region_dir is None:
                 continue
-            self.clusters += load_region_clusters(region_dir, key)
+            clusters = load_region_clusters(region_dir, key)
+            self.clusters += clusters
+            self._attach_ssi(clusters, key)
             if not _has_phy_curation_file(region_dir):
                 self.uncurated_regions.append(key)
+
+    def _attach_ssi(self, clusters: list[ClusterInfo], region: str):
+        """Fill in the clusters' SI/SSI from ssi.csv. A cluster whose spike
+        count differs from the file's keeps NaN rather than an old score."""
+        scores = _load_ssi(self.events_path, self.animal, self.session, region)
+        if scores is None:
+            if clusters:
+                self.unscored_regions.append(region)
+            return
+        stale = False
+        for cluster in clusters:
+            row = scores.get(cluster.cluster_id)
+            if row is None or row['n_spikes'] != cluster.n_spikes:
+                stale = True
+                continue
+            for name in ('si', 'ssi', 'p_value', 'null_mean', 'null_sd'):
+                setattr(cluster, name, float(row[name]))
+        if stale:
+            self.stale_regions.append(region)

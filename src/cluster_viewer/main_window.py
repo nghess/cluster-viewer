@@ -179,6 +179,12 @@ class MainWindow(QMainWindow):
             self._region_warning = (f"  [no phy curation for {regions} - "
                                      f"labels are Kilosort's automatic KSLabel only]")
             self.status_label.setStyleSheet("color: orange;")
+        for keys, what in ((self.session.unscored_regions, "no ssi.csv for"),
+                            (self.session.stale_regions, "ssi.csv is from another sorting for")):
+            if keys:
+                self._region_warning += (f"  [{what} {', '.join(r.upper() for r in keys)} - "
+                                          f"run d:/code/cbm-ssi/ssi.py --overwrite]")
+                self.status_label.setStyleSheet("color: orange;")
 
         if not self.session.clusters:
             self.status_label.setText("No good/mua clusters found for this session." + self._region_warning)
@@ -216,9 +222,11 @@ class MainWindow(QMainWindow):
             self.cluster_table.setItem(row, 3, NumericTableWidgetItem(
                 ch if ch is not None else -1, str(ch) if ch is not None else "-"))
             self.cluster_table.setItem(row, 4, NumericTableWidgetItem(cluster.n_spikes))
-            self.cluster_table.setItem(row, 5, NumericTableWidgetItem(cluster.si, f"{cluster.si:.3f}"))
-            self.cluster_table.setItem(row, 6, NumericTableWidgetItem(cluster.ssi, f"{cluster.ssi:.2f}"))
-            self.cluster_table.setItem(row, 7, NumericTableWidgetItem(cluster.p_value, f"{cluster.p_value:.3f}"))
+            # NaN (no ssi.csv row) sorts as -inf so it groups below real values
+            for col, value, fmt in ((5, cluster.si, '.3f'), (6, cluster.ssi, '.2f'), (7, cluster.p_value, '.3f')):
+                missing = value != value
+                self.cluster_table.setItem(row, col, NumericTableWidgetItem(
+                    float('-inf') if missing else value, '-' if missing else f'{value:{fmt}}'))
 
         self.cluster_table.resizeColumnsToContents()
         self.cluster_table.setSortingEnabled(True)

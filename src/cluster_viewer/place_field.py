@@ -1,11 +1,10 @@
-"""Place-field math: spike alignment, occupancy/rate maps, Skaggs spatial
-information, and shuffle-based significance (SSI). Ported from
+"""Place-field math: spike alignment, occupancy/rate maps and display
+upsampling. SI and SSI come from cbm-ssi's ssi.csv (session_data.py). Ported from
 reference/place_field_basics.py, adapted to work directly on position
 arrays (frame_ms/x/y) instead of a mtrack DataFrame, since session_data.py
 already has those arrays on hand. Pure numpy/scipy - no plotting here.
 """
 import numpy as np
-from scipy.stats import norm
 
 
 def make_bin_edges(x_range, y_range, bin_size_px):
@@ -49,7 +48,7 @@ def compute_occupancy(frame_ms, x, y, x_edges, y_edges):
 
 def compute_rate_map(spike_x, spike_y, occupancy_time, x_edges, y_edges, min_occupancy_s):
     """
-    Firing rate map (Hz): spike count per bin / occupancy time per bin.
+    Firing rate map (spikes/sec): spike count per bin / occupancy time per bin.
     Bins visited less than min_occupancy_s are set to NaN.
     """
     spike_hist, _, _ = np.histogram2d(spike_x, spike_y, bins=[x_edges, y_edges])
@@ -59,72 +58,6 @@ def compute_rate_map(spike_x, spike_y, occupancy_time, x_edges, y_edges, min_occ
         where=occupancy_time >= min_occupancy_s
     )
     return rate_map, spike_hist
-
-
-def skaggs_si(rate_map_flat, p_i):
-    """
-    Vectorized Skaggs spatial information.
-
-        SI = sum_i  p_i * (r_i / r_mean) * log2(r_i / r_mean)
-
-    rate_map_flat : flattened rate map (Hz), NaN for unvisited bins
-    p_i : flattened occupancy probability per bin (same shape, sums to 1)
-
-    Returns SI in bits/spike, or 0.0 if the mean rate is zero.
-    """
-    valid = ~np.isnan(rate_map_flat)
-    denom = np.sum(p_i[valid])
-    if denom == 0:
-        return 0.0
-    r_mean = np.sum(rate_map_flat[valid] * p_i[valid]) / denom
-    if r_mean == 0:
-        return 0.0
-    active = valid & (rate_map_flat > 0)
-    ratio = rate_map_flat[active] / r_mean
-    return float(np.sum(p_i[active] * ratio * np.log2(ratio)))
-
-
-def shuffle_null_si(spike_times, frame_ms, x, y, occupancy_time, x_edges, y_edges,
-                     p_i, min_occupancy_s, n_permutations):
-    """
-    Circular-shuffle permutation test: repeatedly shifts all spike times by a
-    random amount (wrapping around the recording duration), recomputes SI
-    against the *unshifted* trajectory, and collects the resulting null
-    distribution of SI values.
-    """
-    t_min, t_max = frame_ms.min(), frame_ms.max()
-    recording_duration = t_max - t_min
-
-    null_si = np.zeros(n_permutations)
-    for perm in range(n_permutations):
-        shift = np.random.uniform(0, recording_duration)
-        shifted = spike_times + shift
-        shifted = np.where(shifted > t_max, shifted - recording_duration, shifted)
-
-        sx, sy = align_spikes(shifted, frame_ms, x, y)
-        sh_hist, _, _ = np.histogram2d(sx, sy, bins=[x_edges, y_edges])
-        sh_rate = np.divide(
-            sh_hist, occupancy_time,
-            out=np.full_like(sh_hist, np.nan, dtype=float),
-            where=occupancy_time >= min_occupancy_s
-        )
-        null_si[perm] = skaggs_si(sh_rate.flatten(), p_i)
-
-    return null_si
-
-
-def ssi_from_null(observed_si, null_si):
-    """
-    Compare an observed SI to its shuffle null distribution.
-
-    Returns (z_score, p_value_gaussian, p_value_empirical).
-    """
-    null_mean = np.mean(null_si)
-    null_std = np.std(null_si)
-    z_score = (observed_si - null_mean) / null_std if null_std > 0 else 0.0
-    p_value_gaussian = float(1 - norm.cdf(z_score))
-    p_value_empirical = float(np.sum(null_si >= observed_si) / len(null_si))
-    return z_score, p_value_gaussian, p_value_empirical
 
 
 def upsample_rate_map(rate_map, factor=8, order=3):

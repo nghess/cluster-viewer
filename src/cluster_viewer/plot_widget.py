@@ -1,7 +1,7 @@
 """Matplotlib-backed display for one cluster's place field: the same
 6-panel figure as reference/place_field_basics.py's plot_place_field
 (trajectory+spikes, occupancy, spike counts, rate map, upsampled rate map,
-SSI null distribution), embedded in the app instead of saved to a file."""
+SI against its shuffles), embedded in the app instead of saved to a file."""
 import colorcet as cc
 import numpy as np
 from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg
@@ -132,20 +132,27 @@ class PlaceFieldPlot(QWidget):
         _style_spatial_axes(ax4, col=1, fontsize=fontsize)
         _colorbar(fig, ax4, im4, 'Spikes/Sec')
 
-        null_si = cluster.null_si
-        null_mean, null_std = np.mean(null_si), np.std(null_si)
+        # The shuffles themselves aren't saved, only their mean and SD, so the
+        # null is drawn as a normal curve with those.
         ax5 = fig.add_subplot(gs[1, 2])
-        ax5.hist(null_si, bins=50, alpha=0.7, color='gray', edgecolor='black', label='Null Distribution')
-        ax5.axvline(cluster.si, color='red', lw=2, ls='--', label=f'SI = {cluster.si:.3f}')
-        ax5.axvline(null_mean, color='blue', lw=1, ls=':', label=f'Null Mean = {null_mean:.3f}')
-        ax5.axvline(null_mean + 3 * null_std, color='green', lw=1, ls=':',
-                    label=f'3σ = {null_mean + 3 * null_std:.3f}')
+        if np.isfinite(cluster.ssi) and cluster.null_sd > 0:
+            mean, sd = cluster.null_mean, cluster.null_sd
+            grid = np.linspace(mean - 4 * sd, mean + 4 * sd, 200)
+            ax5.fill_between(grid, np.exp(-0.5 * ((grid - mean) / sd) ** 2), color='gray', alpha=0.7,
+                             label='Shuffles (normal, their mean and SD)')
+            ax5.axvline(cluster.si, color='red', lw=2, ls='--', label=f'SI = {cluster.si:.3f}')
+            ax5.axvline(mean, color='blue', lw=1, ls=':', label=f'Null Mean = {mean:.3f}')
+            ax5.axvline(mean + 3 * sd, color='green', lw=1, ls=':', label=f'3σ = {mean + 3 * sd:.3f}')
+            ax5.legend(fontsize=fontsize - 2)
+            frames = 'search epoch' + (', no ports' if config.SSI_SUFFIX == '_noports' else '')
+            ax5.set_title(f'SSI, {frames}\n(z={cluster.ssi:.2f}, p={cluster.p_value:.3f})', fontsize=fontsize, pad=8)
+        else:
+            ax5.text(0.5, 0.5, 'No SSI for this cluster\n(ssi.csv)', ha='center', va='center',
+                     transform=ax5.transAxes, color='gray')
+            ax5.set_title('SSI', fontsize=fontsize, pad=8)
         ax5.set_xlabel('Spatial Information (bits/spike)', fontsize=fontsize)
-        ax5.set_ylabel('Frequency', fontsize=fontsize)
-        ax5.set_title(f'SSI Null Distribution\n(z={cluster.ssi:.2f}, p={cluster.p_value_gaussian:.4f})',
-                       fontsize=fontsize, pad=8)
+        ax5.set_yticks([])
         ax5.tick_params(labelsize=fontsize - 1)
-        ax5.legend(fontsize=fontsize - 2)
         _reserve_colorbar_space(ax5)
 
         if title:

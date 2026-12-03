@@ -66,12 +66,15 @@ BIN_SIZE_PX = 129 # 129/2.54cm 50.7/cm
 # Spatial bins visited less than this many seconds are excluded (NaN in the rate map).
 MIN_OCCUPANCY_S = 0.1
 
-# Shuffle-null permutations used for the SSI (z-score) significance test.
-# Lower than a typical one-off analysis (e.g. 1000) because this runs
-# eagerly for every cluster in a session as soon as it's loaded - see the
-# benchmark in the project plan. Bump this if you want tighter p-values and
-# don't mind a slower session load.
-N_PERMUTATIONS = 500
+# Per-unit SI/SSI, from cbm-ssi's master tables (d:/code/cbm-ssi/ssi.py):
+# <data_root>/<region><STATS_SUFFIX>/<animal>/<session>/<SSI_FILE>, one row per
+# unit_id. Search epoch only, frames moving >= 3 cm/s. The viewer computes no
+# shuffles itself. Missing file/row -> '-' in the table.
+STATS_SUFFIX = '-stats'
+SSI_FILE = 'ssi.csv'
+# Which of ssi.csv's two sets of columns to show: '_noports' leaves out the
+# water-port bins and every frame with a port poked; '' includes them.
+SSI_SUFFIX = '_noports'
 
 # Zoom factor for the display-only upsampled/smoothed rate map.
 UPSAMPLE_FACTOR = 8

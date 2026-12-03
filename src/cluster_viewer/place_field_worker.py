@@ -1,7 +1,6 @@
 """Computes place fields for every cluster in a loaded session on a
-background thread, so a session with many clusters (each needing a
-shuffle-null permutation test) doesn't freeze the UI."""
-import numpy as np
+background thread, so a session with many clusters doesn't freeze the UI.
+SI and SSI are not computed here: session_data.py reads them from ssi.csv."""
 from PySide6.QtCore import QThread, Signal
 
 from . import config, place_field
@@ -33,22 +32,10 @@ class PlaceFieldWorker(QThread):
                 spike_x, spike_y, session.occupancy_time,
                 session.x_edges, session.y_edges, config.MIN_OCCUPANCY_S)
 
-            si = place_field.skaggs_si(rate_map.flatten(), session.p_i)
-            null_si = place_field.shuffle_null_si(
-                spike_times, session.frame_ms, session.x, session.y,
-                session.occupancy_time, session.x_edges, session.y_edges,
-                session.p_i, config.MIN_OCCUPANCY_S, config.N_PERMUTATIONS)
-            ssi, p_gaussian, p_empirical = place_field.ssi_from_null(si, null_si)
-
-            cluster.si = si
-            cluster.ssi = ssi
-            cluster.p_value = p_empirical
-            cluster.p_value_gaussian = p_gaussian
             cluster.rate_map = rate_map
             cluster.rate_map_upsampled = place_field.upsample_rate_map(
                 rate_map, factor=config.UPSAMPLE_FACTOR)
             cluster.spike_hist = spike_hist
-            cluster.null_si = null_si
             cluster.spike_x = spike_x
             cluster.spike_y = spike_y
 
